@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Pharmacy Management System</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      margin: 0; padding: 0;
+      height: 100vh;
+      background: linear-gradient(135deg, #9d50bb, #6e48aa);
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; transition: 0.4s;
+    }
+    .light { background: linear-gradient(135deg,#74ebd5,#acb6e5); color:#000; }
+    .container {
+      width: 430px; padding: 25px;
+      background: rgba(255,255,255,0.1); border-radius: 15px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+      backdrop-filter: blur(10px); text-align: center;
+      animation: fadeIn 1s ease-in-out;
+    }
+    h2 { margin-bottom: 15px; color: #ffde59; text-shadow: 2px 2px 8px rgba(0,0,0,0.5); }
+    input,select { width:90%; padding:10px; margin:8px 0; border:none; border-radius:8px; font-size:15px; }
+    button {
+      width:95%; padding:12px; margin:8px 0; font-size:16px; font-weight:bold;
+      border:none; border-radius:8px; cursor:pointer;
+      background:linear-gradient(135deg,#ff6a88,#ff99ac); color:white; transition:0.3s;
+    }
+    button:hover { background:linear-gradient(135deg,#ff99ac,#ff6a88); transform:scale(1.05); }
+    .hidden { display:none; }
+    table { width:100%; border-collapse:collapse; margin-top:15px; font-size:14px; }
+    table th,td { padding:8px; border-bottom:1px solid rgba(255,255,255,0.3); }
+    table th { background:rgba(255,255,255,0.2); }
+    .low { color:yellow; font-weight:bold; }
+    .expired { color:red; font-weight:bold; }
+    .modal { position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; visibility:hidden; opacity:0; transition:0.3s; }
+    .modal.active { visibility:visible; opacity:1; }
+    .modal-content { background:white; color:black; padding:20px; border-radius:12px; width:400px; text-align:center; animation:fadeIn 0.5s ease; max-height:80vh; overflow:auto; }
+    .modal-content input { width:90%; margin:8px 0; padding:8px; }
+    .close-btn { background:crimson; margin-top:10px; }
+    canvas { margin-top:15px; background:white; border-radius:10px; padding:10px; }
+    @keyframes fadeIn { from{opacity:0; transform:translateY(-20px);} to{opacity:1; transform:translateY(0);} }
+  </style>
+</head>
+<body>
+
+<!-- Login Page -->
+<div id="loginPage" class="container">
+  <h2>💊 Ahmad Pharmacy</h2>
+  <p><b>Login to Continue</b></p>
+  <input type="text" id="username" placeholder="Enter Username"><br>
+  <input type="password" id="password" placeholder="Enter Password"><br>
+  <button onclick="checkLogin()">Login</button>
+</div>
+
+<!-- Main Page -->
+<div id="mainPage" class="container hidden">
+  <h2>Pharmacy Management</h2>
+  <button onclick="openModal('add')">➕ Add Medicine</button>
+  <button onclick="openModal('search')">🔍 Search Medicine</button>
+  <button onclick="openModal('sell')">💊 Sell Medicine</button>
+  <button onclick="renderStock()">📦 Show All Stock</button>
+  <button onclick="openModal('report')">📊 Sales Report</button>
+  <button onclick="openModal('charts')">📈 View Charts</button>
+  <button onclick="exportStock()">📥 Export Stock (Excel)</button>
+  <button onclick="exportReport()">📑 Export Report (PDF)</button>
+  <button onclick="toggleTheme()">🌙/☀️ Toggle Theme</button>
+  <button onclick="logout()">🚪 Logout</button>
+  
+  <div id="stockArea"></div>
+</div>
+
+<!-- Modals -->
+<div id="modal" class="modal">
+  <div class="modal-content" id="modalContent"></div>
+</div>
+
+<!-- Libraries -->
+<script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<script>
+  const USERNAME="ahmad", PASSWORD="1234";
+  let pharmacy=JSON.parse(localStorage.getItem("pharmacyData"))||{};
+  let salesHistory=JSON.parse(localStorage.getItem("salesHistory"))||[];
+  let revenue=parseFloat(localStorage.getItem("revenue"))||0;
+  let revenueByDate=JSON.parse(localStorage.getItem("revenueByDate"))||{}; // daily tracking
+
+  function checkLogin(){
+    let u=document.getElementById("username").value, p=document.getElementById("password").value;
+    if(u===USERNAME&&p===PASSWORD){document.getElementById("loginPage").classList.add("hidden");document.getElementById("mainPage").classList.remove("hidden");}
+    else alert("❌ Invalid username or password!");
+  }
+  function saveData(){
+    localStorage.setItem("pharmacyData",JSON.stringify(pharmacy));
+    localStorage.setItem("salesHistory",JSON.stringify(salesHistory));
+    localStorage.setItem("revenue",revenue);
+    localStorage.setItem("revenueByDate",JSON.stringify(revenueByDate));
+  }
+
+  function openModal(type,med=""){
+    const modal=document.getElementById("modal"),content=document.getElementById("modalContent"); let html="";
+    if(type==="add"){
+      html=`<h3>Add Medicine</h3>
+        <input id="medName" placeholder="Medicine Name">
+        <input id="medPrice" type="number" placeholder="Price">
+        <input id="medQty" type="number" placeholder="Quantity">
+        <input id="medExpiry" type="date">
+        <button onclick="addMedicine()">Add</button>
+        <button class="close-btn" onclick="closeModal()">Close</button>`;
+    } else if(type==="search"){
+      html=`<h3>Search Medicine</h3>
+        <input id="searchName" placeholder="Medicine Name">
+        <button onclick="searchMedicine()">Search</button>
+        <button class="close-btn" onclick="closeModal()">Close</button>`;
+    } else if(type==="sell"){
+      html=`<h3>Sell Medicine</h3>
+        <input id="sellName" placeholder="Medicine Name">
+        <input id="sellQty" type="number" placeholder="Quantity">
+        <button onclick="sellMedicine()">Sell</button>
+        <button class="close-btn" onclick="closeModal()">Close</button>`;
+    } else if(type==="report"){
+      html=`<h3>📊 Sales Report</h3>
+        <p><b>Total Revenue:</b> ${revenue} 💵</p>
+        <div style="max-height:150px;overflow:auto;text-align:left;">
+          ${salesHistory.map(s=>`<p>🧾 ${s}</p>`).join("")||"<p>No sales yet</p>"}
+        </div>
+        <button class="close-btn" onclick="closeModal()">Close</button>`;
+    } else if(type==="edit"){
+      let m=pharmacy[med];
+      html=`<h3>Edit ${med}</h3>
+        <input id="editPrice" type="number" value="${m.price}">
+        <input id="editQty" type="number" value="${m.qty}">
+        <input id="editExpiry" type="date" value="${m.expiry}">
+        <button onclick="updateMedicine('${med}')">Update</button>
+        <button class="close-btn" onclick="closeModal()">Close</button>`;
+    } else if(type==="charts"){
+      html=`<h3>📈 Analytics</h3>
+        <canvas id="stockChart" width="350" height="200"></canvas>
+        <canvas id="revenueChart" width="350" height="200"></canvas>
+        <button class="close-btn" onclick="closeModal()">Close</button>`;
+    }
+    content.innerHTML=html; modal.classList.add("active");
+    if(type==="charts"){setTimeout(drawCharts,200);}
+  }
+  function closeModal(){document.getElementById("modal").classList.remove("active");}
+
+  function addMedicine(){
+    let name=document.getElementById("medName").value.toLowerCase();
+    let price=parseFloat(document.getElementById("medPrice").value);
+    let qty=parseInt(document.getElementById("medQty").value);
+    let expiry=document.getElementById("medExpiry").value;
+    if(!name||isNaN(price)||isNaN(qty)||!expiry){alert("❌ Invalid input!");return;}
+    pharmacy[name]={price,qty,expiry};
+    alert(`✅ ${name} added/updated.`); saveData(); closeModal(); renderStock();
+  }
+  function searchMedicine(){
+    let name=document.getElementById("searchName").value.toLowerCase();
+    if(pharmacy[name]){let m=pharmacy[name]; alert(`${name} - Price:${m.price}, Qty:${m.qty}, Expiry:${m.expiry}`);}
+    else alert("❌ Medicine not found."); closeModal();
+  }
+  function sellMedicine(){
+    let name=document.getElementById("sellName").value.toLowerCase();
+    let qty=parseInt(document.getElementById("sellQty").value);
+    if(pharmacy[name]){
+      if(qty<=pharmacy[name].qty){
+        let total=qty*pharmacy[name].price;
+        pharmacy[name].qty-=qty; revenue+=total;
+        let today=new Date().toISOString().split("T")[0];
+        revenueByDate[today]=(revenueByDate[today]||0)+total;
+        salesHistory.push(`Sold ${qty} ${name} for ${total} 💵`);
+        alert(`✅ Sold ${qty} ${name} for ${total} 💵`);
+        if(pharmacy[name].qty===0) delete pharmacy[name];
+        saveData(); renderStock();
+      } else alert("❌ Not enough stock.");
+    } else alert("❌ Medicine not found."); closeModal();
+  }
+  function updateMedicine(name){
+    let price=parseFloat(document.getElementById("editPrice").value);
+    let qty=parseInt(document.getElementById("editQty").value);
+    let expiry=document.getElementById("editExpiry").value;
+    pharmacy[name]={price,qty,expiry}; saveData(); closeModal(); renderStock();
+  }
+  function renderStock(){
+    const stockDiv=document.getElementById("stockArea");
+    if(Object.keys(pharmacy).length===0){stockDiv.innerHTML="<p>⚠ No medicines available.</p>"; return;}
+    let html="<table><tr><th>Medicine</th><th>Price</th><th>Qty</th><th>Expiry</th><th>Action</th></tr>";
+    for(let med in pharmacy){
+      let m=pharmacy[med],today=new Date().toISOString().split("T")[0]; let cls="";
+      if(m.qty<5) cls="low"; if(m.expiry<today) cls="expired";
+      html+=`<tr class="${cls}"><td>${med}</td><td>${m.price}</td><td>${m.qty}</td><td>${m.expiry}</td>
+        <td><button onclick="openModal('edit','${med}')">✏️</button>
+        <button onclick="deleteMedicine('${med}')">🗑</button></td></tr>`;
+    }
+    html+="</table>"; stockDiv.innerHTML=html;
+  }
+  function deleteMedicine(name){if(confirm(`Delete ${name}?`)){delete pharmacy[name]; saveData(); renderStock();}}
+  function toggleTheme(){document.body.classList.toggle("light");}
+  function logout(){alert("Logged out!"); document.getElementById("mainPage").classList.add("hidden"); document.getElementById("loginPage").classList.remove("hidden");}
+
+  // 📥 Export Stock to Excel
+  function exportStock(){
+    let data=[["Medicine","Price","Quantity","Expiry"]];
+    for(let med in pharmacy){let m=pharmacy[med]; data.push([med,m.price,m.qty,m.expiry]);}
+    let ws=XLSX.utils.aoa_to_sheet(data); let wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"Stock"); XLSX.writeFile(wb,"Pharmacy_Stock.xlsx");
+  }
+  // 📑 Export Report to PDF
+  async function exportReport(){
+    const { jsPDF }=window.jspdf; const doc=new jsPDF();
+    doc.setFontSize(16); doc.text("Pharmacy Sales Report",20,20);
+    doc.setFontSize(12); doc.text("Total Revenue: "+revenue+" 💵",20,30);
+    let y=40; salesHistory.forEach((s)=>{doc.text(s,20,y); y+=10; if(y>270){doc.addPage(); y=20;}});
+    doc.save("Sales_Report.pdf");
+  }
+
+  // 📈 Charts
+  function drawCharts(){
+    // Destroy old charts if reopened
+    if(window.stockChartObj) window.stockChartObj.destroy();
+    if(window.revenueChartObj) window.revenueChartObj.destroy();
+
+    // Stock Bar Chart
+    let ctx1=document.getElementById("stockChart");
+    let meds=Object.keys(pharmacy);
+    let qtys=meds.map(m=>pharmacy[m].qty);
+    window.stockChartObj=new Chart(ctx1,{type:"bar",
+      data:{labels:meds,datasets:[{label:"Stock Qty",data:qtys,backgroundColor:"rgba(75,192,192,0.7)"}]},
+      options:{responsive:false,scales:{y:{beginAtZero:true}}}
+    });
+
+    // Revenue Line Chart
+    let ctx2=document.getElementById("revenueChart");
+    let dates=Object.keys(revenueByDate).sort();
+    let revs=dates.map(d=>revenueByDate[d]);
+    window.revenueChartObj=new Chart(ctx2,{type:"line",
+      data:{labels:dates,datasets:[{label:"Revenue 💵",data:revs,fill:false,borderColor:"rgba(255,99,132,1)",tension:0.1}]},
+      options:{responsive:false}
+    });
+  }
+</script>
+</body>
+</html>
